@@ -1,0 +1,29 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body { background: #020617; }
+
+.input { width: 100%; background: rgb(255 255 255 / 0.04); border: 1px solid rgb(255 255 255 / 0.08); border-radius: 0.65rem; padding: 0.6rem 0.7rem; font-size: 0.8rem; color: rgb(241 245 249); outline: none; }
+.input:focus { border-color: rgb(129 140 248); }
+.hint { font-size: 10.5px; color: rgb(100 116 139); margin-bottom: 0.5rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; }
+.add-btn { display:flex; align-items:center; gap:0.3rem; font-size:0.72rem; font-weight:700; color: rgb(165 180 252); margin-top: 0.25rem; }
+/* Arreglo de contraste en los desplegables (select) — letra ilegible */
+select {
+  color: #e2e8f0 !important;
+  background-color: #0f172a !important;
+}
+select option {
+  color: #e2e8f0 !important;
+  background-color: #1e293b !important;
+}
+
+/* Bloqueo de "Mi ficha" (Objetivos) — en ventana chica (minimizada en una
+   esquina, como trabajan los empleados) se muestra un aviso grande en vez
+   del texto recortado. */
+.ficha-gate-full { display: flex; }
+.ficha-gate-mini { display: none; }
+@media (max-width: 420px), (max-height: 360px) {
+  .ficha-gate-full { display: none !important; }
+  .ficha-gate-mini { display: flex !important; }
+}
