@@ -208,6 +208,51 @@ export function parseGanamosTabla(texto) {
   return { filas: filas.filter((f) => f.monto != null), errores };
 }
 
+function parsearFechaBet(fechaStr) {
+  // "dd/mm/aa hh:mm AM/PM" — a diferencia de Ganamos, Bet muestra la hora en formato 12h.
+  const m = (fechaStr || "").match(/(\d{1,2})\/(\d{1,2})\/(\d{2,4})\s+(\d{1,2}):(\d{2})\s*(AM|PM)/i);
+  if (!m) return null;
+  const [, dd, mm, yy, hh, min, ampm] = m;
+  const anio = yy.length === 2 ? 2000 + Number(yy) : Number(yy);
+  let hora = Number(hh) % 12;
+  if (/pm/i.test(ampm)) hora += 12;
+  return new Date(anio, Number(mm) - 1, Number(dd), hora, Number(min));
+}
+
+// Tabla de Bet (columnas Fecha | Origen | Destino | Importe, pegada desde Excel o desde
+// texto extraído de un PDF): no trae id de transacción ni tipo de operación — el tipo sale
+// del signo del importe (positivo = carga, negativo = retiro) y el cliente es la columna
+// "Destino" ("Origen" es siempre la cuenta del agente, no un dato útil acá).
+export function parseBetTabla(texto) {
+  const filas = []; const errores = [];
+  (texto || "").split("\n").forEach((linea, i) => {
+    const limpia = linea.trim();
+    if (!limpia) return;
+
+    let celdas = limpia.includes("|") ? limpia.split("|").map((c) => c.trim()) : limpia.split("\t").map((c) => c.trim());
+    if (celdas.length < 4) celdas = limpia.split(/\s{2,}/).map((c) => c.trim());
+    if (celdas.length < 4) { errores.push({ linea: i + 1, texto: limpia, motivo: "se esperan 4 columnas: Fecha, Origen, Destino, Importe" }); return; }
+    const [fechaStr, , usuario, importeStr] = celdas;
+    if (normalizarTexto(fechaStr) === "fecha") return; // fila de encabezado
+
+    const fecha = parsearFechaBet(fechaStr);
+    if (!fecha || isNaN(fecha.getTime())) { errores.push({ linea: i + 1, texto: limpia, motivo: `fecha no reconocida: "${fechaStr}"` }); return; }
+
+    const importe = num(importeStr);
+    if (!importe) { errores.push({ linea: i + 1, texto: limpia, motivo: `monto inválido: "${importeStr}"` }); return; }
+    if (!usuario) { errores.push({ linea: i + 1, texto: limpia, motivo: "sin usuario" }); return; }
+
+    const tipo = importe > 0 ? "carga" : "retiro";
+    // Tx sintético: Bet no trae un id propio de transacción. Se arma con la posición de la
+    // línea dentro del pegado + los datos de la fila — alcanza para no reimportar dos veces
+    // el mismo texto pegado, sin confundir dos operaciones reales que coincidan en usuario,
+    // monto y minuto (quedan en líneas distintas, así que les toca un tx distinto).
+    const tx = `BET-${i}-${fecha.getTime()}-${usuario}-${Math.round(importe * 100)}`;
+    filas.push({ tx, fecha, tipo, usuario, monto: Math.abs(importe), linea: i + 1, texto: limpia });
+  });
+  return { filas, errores };
+}
+
 // Cruza lo que el empleado anotó en vivo (origen + monto, sin saber el usuario de Ganamos)
 // contra las filas ya parseadas de Ganamos para ESE turno, para validar que el bono que dio
 // la plataforma coincide con lo que corresponde según el origen.

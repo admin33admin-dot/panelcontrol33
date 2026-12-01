@@ -8,11 +8,11 @@ import { Card, StatBox, MiniStat, Pill } from "./ui";
 import { supabase } from "./supabaseClient";
 import { PLATFORMS, FUENTE_TYPES, LEAD_STATES, REACTIVACION_DIAS, daysSince, downloadCsv, num, money, todayStr, classifyTurno, formatMiles } from "./lib";
 
-// Bet ya no se opera — se deja de mostrar en las vistas activas (tarjetas de turno,
-// Análisis), aunque PLATFORMS sigue trayendo las dos para no perder cómo se leían los
-// turnos viejos en otros lugares que sí siguen necesitando el historial completo.
-const PLATFORMS_ACTIVAS = PLATFORMS.filter((p) => p.key === "G");
+// Este negocio opera las dos plataformas (a diferencia del sistema original, que
+// terminó abandonando Bet) — así que acá no se filtra ninguna.
+const PLATFORMS_ACTIVAS = PLATFORMS;
 import GanamosImportTab from "./GanamosImportTab";
+import BetImportTab from "./BetImportTab";
 import ObjetivosAdmin from "./ObjetivosAdmin";
 
 const CSV_HEADERS = [
@@ -514,6 +514,7 @@ export default function AdminDashboard({ adminPin, onExit }) {
     { key: "empleados", label: "Empleados", icon: <Users size={12} /> },
     { key: "billeteras", label: "Billeteras", icon: <Wallet size={12} /> },
     { key: "ganamos", label: "Importar Ganamos", icon: <Upload size={12} /> },
+    { key: "bet", label: "Importar Bet", icon: <Upload size={12} /> },
     { key: "objetivos", label: "Objetivos", icon: <Target size={12} /> },
   ];
 
@@ -948,6 +949,7 @@ export default function AdminDashboard({ adminPin, onExit }) {
       {tab === "empleados" && <EmployeeManager employees={employees} adminPin={adminPin} onChange={loadAll} />}
       {tab === "billeteras" && <WalletManager wallets={wallets} adminPin={adminPin} onChange={loadAll} />}
       {tab === "ganamos" && <GanamosImportTab adminPin={adminPin} shifts={shifts} onImported={loadAll} />}
+      {tab === "bet" && <BetImportTab adminPin={adminPin} shifts={shifts} onImported={loadAll} />}
       {tab === "objetivos" && <ObjetivosAdmin adminPin={adminPin} />}
       <OpsSheetModal data={opsModal} onClose={() => setOpsModal(null)} adminPin={adminPin} onChange={loadAll} />
     </div>
@@ -1324,15 +1326,15 @@ function PlataformaBreakdown({ porPlataforma, platforms = PLATFORMS }) {
 // del turno anterior en ese momento). Si después se corrige el saldo real de Ganamos de
 // un turno anterior, los turnos que ya se habían abierto antes de esa corrección se
 // quedan con el número viejo para siempre — esto da una vía puntual para corregirlo.
-function CorregirFichasInicio({ shift, adminPin, onChange }) {
+function CorregirFichasInicio({ shift, plataforma, adminPin, onChange }) {
   const [editando, setEditando] = useState(false);
   const [valor, setValor] = useState("");
   const [guardando, setGuardando] = useState(false);
 
   if (!editando) {
     return (
-      <button onClick={() => { setValor(formatMiles(String(num((shift.stock_inicio || {}).G) || ""))); setEditando(true); }} className="text-[10px] text-indigo-300 underline mt-1">
-        Corregir fichas GANA de inicio
+      <button onClick={() => { setValor(formatMiles(String(num((shift.stock_inicio || {})[plataforma.key]) || ""))); setEditando(true); }} className="text-[10px] text-indigo-300 underline mt-1">
+        Corregir fichas {plataforma.label} de inicio
       </button>
     );
   }
@@ -1346,7 +1348,7 @@ function CorregirFichasInicio({ shift, adminPin, onChange }) {
         disabled={guardando || !valor}
         onClick={async () => {
           setGuardando(true);
-          await supabase.rpc("admin_corregir_stock_inicio", { input_admin_pin: adminPin, target_id: shift.id, plataforma: "G", nuevo_valor: valor });
+          await supabase.rpc("admin_corregir_stock_inicio", { input_admin_pin: adminPin, target_id: shift.id, plataforma: plataforma.key, nuevo_valor: valor });
           setGuardando(false); setEditando(false);
           onChange();
         }}
@@ -1434,10 +1436,10 @@ function ShiftRow({ c, expanded, onToggle, onDelete, onOpenOps, adminPin, onChan
                   {p.key === "G" && s.stock_cierre?.G_reportado && (
                     <p className="text-xs text-indigo-300 mt-1.5 pt-1.5 border-t border-white/10">Empleado anotó al cerrar: <b>{money(num(s.stock_cierre.G_reportado))}</b> (referencia, sin verificar todavía)</p>
                   )}
+                  <CorregirFichasInicio shift={s} plataforma={p} adminPin={adminPin} onChange={onChange} />
                 </div>
               ))}
             </div>
-            <CorregirFichasInicio shift={s} adminPin={adminPin} onChange={onChange} />
           </div>
           {(s.bajadas || []).length > 0 && (
             <div>
