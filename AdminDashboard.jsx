@@ -511,6 +511,7 @@ export default function AdminDashboard({ adminPin, onExit }) {
     { key: "comparativa", label: "Comparativa", icon: <TrendingUp size={12} /> },
     { key: "bases", label: "Bases", icon: <Database size={12} /> },
     { key: "clientes", label: "Clientes", icon: <Users size={12} /> },
+    { key: "agentes", label: "Agentes", icon: <Star size={12} /> },
     { key: "empleados", label: "Empleados", icon: <Users size={12} /> },
     { key: "billeteras", label: "Billeteras", icon: <Wallet size={12} /> },
     { key: "ganamos", label: "Importar Ganamos", icon: <Upload size={12} /> },
@@ -946,6 +947,7 @@ export default function AdminDashboard({ adminPin, onExit }) {
         </>
       )}
       {tab === "clientes" && <ClientesRanking computedAll={computedAll} adminPin={adminPin} />}
+      {tab === "agentes" && <AgentesAdmin adminPin={adminPin} shifts={shifts} />}
       {tab === "empleados" && <EmployeeManager employees={employees} adminPin={adminPin} onChange={loadAll} />}
       {tab === "billeteras" && <WalletManager wallets={wallets} adminPin={adminPin} onChange={loadAll} />}
       {tab === "ganamos" && <GanamosImportTab adminPin={adminPin} shifts={shifts} onImported={loadAll} />}
@@ -2276,6 +2278,138 @@ function BaseFicha({ base, contacts, shifts, liveShifts, adminPin, onChange, onC
           <p className="text-[10px] text-slate-600 mt-2">"Ventas vinculadas" son las cargas con origen "Lista" en Operaciones que se pudieron cruzar automáticamente con un contacto cargado de esta base por los últimos dígitos del teléfono — puede no ser exacto al 100%.</p>
         </Card>
       </div>
+    </div>
+  );
+}
+
+function AgentesAdmin({ adminPin, shifts }) {
+  const [agentes, setAgentes] = useState([]);
+  const [editing, setEditing] = useState(null);
+  const [editNombre, setEditNombre] = useState("");
+  const [editGanamos, setEditGanamos] = useState("");
+  const [editBet, setEditBet] = useState("");
+  const [editActivo, setEditActivo] = useState(true);
+  const [newNombre, setNewNombre] = useState("");
+  const [newGanamos, setNewGanamos] = useState("");
+  const [newBet, setNewBet] = useState("");
+  const [rangeKey, setRangeKey] = useState("mes");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+
+  async function cargarAgentes() {
+    const { data } = await supabase.rpc("admin_list_agentes", { input_admin_pin: adminPin });
+    setAgentes(data || []);
+  }
+  useEffect(() => { cargarAgentes(); applyPresetRango("mes", setDateFrom, setDateTo); }, []);
+
+  function applyPreset(key) { setRangeKey(key); applyPresetRango(key, setDateFrom, setDateTo); }
+
+  async function add() {
+    if (!newNombre.trim()) return;
+    await supabase.rpc("admin_add_agente", { input_admin_pin: adminPin, p_nombre: newNombre.trim(), p_usuario_ganamos: newGanamos.trim(), p_usuario_bet: newBet.trim() });
+    setNewNombre(""); setNewGanamos(""); setNewBet(""); cargarAgentes();
+  }
+  function startEdit(a) { setEditing(a.id); setEditNombre(a.nombre); setEditGanamos(a.usuario_ganamos || ""); setEditBet(a.usuario_bet || ""); setEditActivo(a.activo); }
+  async function commitEdit() {
+    if (!editNombre.trim()) return;
+    await supabase.rpc("admin_update_agente", {
+      input_admin_pin: adminPin, target_id: editing, p_nombre: editNombre.trim(),
+      p_usuario_ganamos: editGanamos.trim(), p_usuario_bet: editBet.trim(), p_activo: editActivo,
+    });
+    setEditing(null); cargarAgentes();
+  }
+
+  // Cruza shifts.ops (de todos los turnos, en el rango elegido) contra la lista de
+  // agentes — las operaciones ya quedaron marcadas con "agente" al importar
+  // (GanamosImportTab/BetImportTab), en vez de "cliente", así que no hace falta
+  // volver a identificar usuarios acá.
+  const resumen = useMemo(() => {
+    const porAgente = {};
+    agentes.forEach((a) => { porAgente[a.nombre] = { B: { carga: 0, retiro: 0, count: 0 }, G: { carga: 0, retiro: 0, count: 0 } }; });
+    (shifts || []).forEach((s) => {
+      if (dateFrom && s.fecha < dateFrom) return;
+      if (dateTo && s.fecha > dateTo) return;
+      (s.ops || []).forEach((o) => {
+        const bucket = o.agente && porAgente[o.agente] && porAgente[o.agente][o.plataforma];
+        if (!bucket) return;
+        const m = num(o.monto);
+        if (o.tipo === "carga") bucket.carga += m;
+        else if (o.tipo === "retiro") bucket.retiro += m;
+        bucket.count++;
+      });
+    });
+    return porAgente;
+  }, [agentes, shifts, dateFrom, dateTo]);
+
+  return (
+    <div className="space-y-3">
+      <Card icon={<Star size={15} />} title="Agentes" subtitle="Vendedores con cartera propia a los que se les provee fichas — sus cargas no entran al ranking de clientes">
+        <div className="space-y-1.5 mb-3">
+          {agentes.map((a) => (
+            <div key={a.id} className="bg-black/20 rounded-lg px-3 py-2">
+              {editing === a.id ? (
+                <div className="space-y-1.5">
+                  <input value={editNombre} onChange={(e) => setEditNombre(e.target.value)} placeholder="Nombre" className="input !py-1 text-xs" />
+                  <div className="flex gap-1.5">
+                    <input value={editGanamos} onChange={(e) => setEditGanamos(e.target.value)} placeholder="Usuario en Ganamos" className="input !py-1 flex-1 text-xs" />
+                    <input value={editBet} onChange={(e) => setEditBet(e.target.value)} placeholder="Usuario en Bet" className="input !py-1 flex-1 text-xs" />
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button onClick={() => setEditActivo(!editActivo)} className={`flex-1 text-[10px] font-bold px-2 py-1 rounded-lg ${editActivo ? "bg-emerald-500/15 text-emerald-400" : "bg-white/5 text-slate-500"}`}>
+                      {editActivo ? "✓ Activo" : "Inactivo"}
+                    </button>
+                    <button onClick={commitEdit} className="text-emerald-400 font-bold text-[10px] px-2">OK</button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-center gap-2">
+                  <span className="flex-1 text-xs font-semibold">{a.nombre}</span>
+                  {a.usuario_ganamos && <span className="text-[9px] bg-white/5 text-slate-400 rounded-full px-2 py-0.5">GANA: {a.usuario_ganamos}</span>}
+                  {a.usuario_bet && <span className="text-[9px] bg-white/5 text-slate-400 rounded-full px-2 py-0.5">BET: {a.usuario_bet}</span>}
+                  {!a.activo && <span className="text-[9px] bg-rose-500/15 text-rose-400 rounded-full px-2 py-0.5">inactivo</span>}
+                  <button onClick={() => startEdit(a)} className="text-slate-600 hover:text-indigo-300"><Pencil size={13} /></button>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+        <div className="flex gap-1.5 mb-1.5">
+          <input value={newNombre} onChange={(e) => setNewNombre(e.target.value)} placeholder="Nombre del agente" className="input flex-1 text-xs" />
+          <button onClick={add} className="bg-white/5 ring-1 ring-white/10 rounded-lg px-3 flex items-center"><Plus size={14} /></button>
+        </div>
+        <div className="flex gap-1.5">
+          <input value={newGanamos} onChange={(e) => setNewGanamos(e.target.value)} placeholder="Usuario en Ganamos (si aplica)" className="input flex-1 text-xs" />
+          <input value={newBet} onChange={(e) => setNewBet(e.target.value)} placeholder="Usuario en Bet (si aplica)" className="input flex-1 text-xs" />
+        </div>
+      </Card>
+
+      <Card icon={<TrendingUp size={15} />} title="Cargas a agentes" subtitle="Lo que se les transfirió / retiró, por plataforma">
+        <DateRangeFilter rangeKey={rangeKey} dateFrom={dateFrom} dateTo={dateTo} onPreset={applyPreset} onFrom={setDateFrom} onTo={setDateTo} />
+        {agentes.length === 0 ? (
+          <p className="text-xs text-slate-500">Todavía no cargaste ningún agente.</p>
+        ) : (
+          <div className="space-y-2">
+            {agentes.map((a) => {
+              const r = resumen[a.nombre];
+              return (
+                <div key={a.id} className="bg-white/5 rounded-lg p-2.5">
+                  <p className="text-xs font-bold mb-1.5">{a.nombre}</p>
+                  <div className="grid grid-cols-2 gap-2 text-[10px]">
+                    {["G", "B"].map((p) => (
+                      <div key={p} className="bg-black/20 rounded-lg px-2 py-1.5">
+                        <p className="text-slate-500 uppercase font-bold mb-1">{p === "G" ? "GANA" : "BET"}</p>
+                        <div className="flex justify-between"><span className="text-slate-500">Cargado</span><span className="font-bold text-emerald-400">{money(r[p].carga)}</span></div>
+                        <div className="flex justify-between"><span className="text-slate-500">Retirado</span><span className="font-bold text-rose-400">{money(r[p].retiro)}</span></div>
+                        <div className="flex justify-between text-slate-600"><span>Operaciones</span><span>{r[p].count}</span></div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </Card>
     </div>
   );
 }

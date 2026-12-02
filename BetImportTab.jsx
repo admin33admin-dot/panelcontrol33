@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { Upload, AlertTriangle, CheckCircle2, RotateCcw } from "lucide-react";
 import { Card } from "./ui";
 import { supabase } from "./supabaseClient";
@@ -36,6 +36,7 @@ function turnosAdyacentes(fecha, shiftsCerrados) {
 }
 
 export default function BetImportTab({ adminPin, shifts, onImported }) {
+  const [agentesPorUsuario, setAgentesPorUsuario] = useState({}); // usuario de Bet -> nombre del agente
   const [texto, setTexto] = useState("");
   const [parsed, setParsed] = useState(null);
   const [importando, setImportando] = useState(false);
@@ -53,6 +54,15 @@ export default function BetImportTab({ adminPin, shifts, onImported }) {
     shiftsCerrados.forEach((s) => { map[s.id] = s; });
     return map;
   }, [shiftsCerrados]);
+
+  useEffect(() => {
+    supabase.rpc("admin_list_agentes", { input_admin_pin: adminPin }).then(({ data }) => {
+      const map = {};
+      (data || []).forEach((a) => { if (a.activo && a.usuario_bet) map[a.usuario_bet] = a.nombre; });
+      setAgentesPorUsuario(map);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   function procesar() {
     setResultado(null);
@@ -96,10 +106,14 @@ export default function BetImportTab({ adminPin, shifts, onImported }) {
       resumen.conTurno.forEach((f) => { (porTurno[f.shift.id] ||= []).push(f); });
 
       const entradas = Object.entries(porTurno).map(([shiftId, filas]) => {
-        const ops = filas.map((f) => ({
-          tipo: f.tipo, plataforma: "B", monto: formatMiles(String(Math.round(f.monto))), bono: "0",
-          cliente: f.usuario, origen: null, ganamos_tx: f.tx, usuario: f.usuario,
-        }));
+        const ops = filas.map((f) => {
+          const agente = agentesPorUsuario[f.usuario];
+          return {
+            tipo: f.tipo, plataforma: "B", monto: formatMiles(String(Math.round(f.monto))), bono: "0",
+            cliente: agente ? null : f.usuario, agente: agente || null,
+            origen: null, ganamos_tx: f.tx, usuario: f.usuario,
+          };
+        });
         return [shiftId, ops];
       });
 

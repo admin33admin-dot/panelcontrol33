@@ -50,6 +50,7 @@ function construirMapaOrigen(registros, filasGanamosDelTurno) {
 
 export default function GanamosImportTab({ adminPin, shifts, onImported }) {
   const [usuarios, setUsuarios] = useState({}); // usuario -> cliente (nombre)
+  const [agentesPorUsuario, setAgentesPorUsuario] = useState({}); // usuario de Ganamos -> nombre del agente
   const [texto, setTexto] = useState("");
   const [parsed, setParsed] = useState(null); // { filas, errores }
   const [importando, setImportando] = useState(false);
@@ -141,7 +142,13 @@ export default function GanamosImportTab({ adminPin, shifts, onImported }) {
     (data || []).forEach((u) => { map[u.usuario] = u.cliente; });
     setUsuarios(map);
   }
-  useEffect(() => { cargarUsuarios(); }, []);
+  async function cargarAgentes() {
+    const { data } = await supabase.rpc("admin_list_agentes", { input_admin_pin: adminPin });
+    const map = {};
+    (data || []).forEach((a) => { if (a.activo && a.usuario_ganamos) map[a.usuario_ganamos] = a.nombre; });
+    setAgentesPorUsuario(map);
+  }
+  useEffect(() => { cargarUsuarios(); cargarAgentes(); }, []);
 
   const shiftsCerrados = useMemo(() => (shifts || []).filter((s) => s.status === "cerrado"), [shifts]);
 
@@ -169,9 +176,9 @@ export default function GanamosImportTab({ adminPin, shifts, onImported }) {
     });
     const sinTurno = resueltas.filter((f) => !f.shift);
     const conTurno = resueltas.filter((f) => f.shift);
-    const usuariosNuevos = [...new Set(conTurno.filter((f) => !usuarios[f.usuario]).map((f) => f.usuario))];
+    const usuariosNuevos = [...new Set(conTurno.filter((f) => !usuarios[f.usuario] && !agentesPorUsuario[f.usuario]).map((f) => f.usuario))];
     return { sinTurno, conTurno, usuariosNuevos };
-  }, [parsed, usuarios, asignacionManual, shiftsCerradosPorId]);
+  }, [parsed, usuarios, agentesPorUsuario, asignacionManual, shiftsCerradosPorId]);
 
   // Cruza, por turno, lo que el empleado anotó en vivo (tipo "registro_rapido" dentro de
   // shift.ops) contra lo que trajo Ganamos para ese mismo turno — valida el % de bono según
@@ -245,12 +252,16 @@ export default function GanamosImportTab({ adminPin, shifts, onImported }) {
         const shift = filas[0].shift;
         const registros = (shift.ops || []).filter((o) => o.tipo === "registro_rapido");
         const mapaOrigen = registros.length ? construirMapaOrigen(registros, filas) : {};
-        const ops = filas.map((f) => ({
-          tipo: f.tipo, plataforma: "G", monto: formatMiles(String(Math.round(f.monto))), bono: "0",
-          cliente: clientePorUsuario[f.usuario] || f.usuario,
-          origen: f.tipo === "carga" ? (mapaOrigen[f.usuario] || null) : null,
-          ganamos_tx: f.tx, usuario: f.usuario,
-        }));
+        const ops = filas.map((f) => {
+          const agente = agentesPorUsuario[f.usuario];
+          return {
+            tipo: f.tipo, plataforma: "G", monto: formatMiles(String(Math.round(f.monto))), bono: "0",
+            cliente: agente ? null : (clientePorUsuario[f.usuario] || f.usuario),
+            agente: agente || null,
+            origen: f.tipo === "carga" && !agente ? (mapaOrigen[f.usuario] || null) : null,
+            ganamos_tx: f.tx, usuario: f.usuario,
+          };
+        });
         return [shiftId, ops];
       });
 
