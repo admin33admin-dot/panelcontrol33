@@ -623,6 +623,22 @@ begin
 end;
 $function$;
 
+-- Movida más arriba a propósito (en el orden original del archivo quedaba definida
+-- recién más abajo, línea ~2013) — 6 funciones de más arriba ya la necesitan, y
+-- "language sql" valida que exista en el momento de crearse, a diferencia de
+-- "language plpgsql" que lo recién chequea cuando se llama.
+CREATE OR REPLACE FUNCTION public.verify_admin_pin(input_pin text)
+ RETURNS boolean
+ LANGUAGE sql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'extensions'
+AS $function$
+  select exists (
+    select 1 from app_settings
+    where key = 'admin_pin_hash' and value = extensions.crypt(input_pin, value)
+  );
+$function$;
+
 CREATE OR REPLACE FUNCTION public.admin_get_ganamos_usuarios(input_admin_pin text)
  RETURNS SETOF ganamos_usuarios
  LANGUAGE sql
@@ -2008,18 +2024,6 @@ begin
   if emp.id is null then return false; end if;
   return exists (select 1 from refuerzo_sessions where empleado = emp.nombre and fin is null);
 end;
-$function$;
-
-CREATE OR REPLACE FUNCTION public.verify_admin_pin(input_pin text)
- RETURNS boolean
- LANGUAGE sql
- SECURITY DEFINER
- SET search_path TO 'public', 'extensions'
-AS $function$
-  select exists (
-    select 1 from app_settings
-    where key = 'admin_pin_hash' and value = extensions.crypt(input_pin, value)
-  );
 $function$;
 
 CREATE OR REPLACE FUNCTION public.verify_employee_pin(input_pin text)
