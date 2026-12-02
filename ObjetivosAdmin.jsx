@@ -3,7 +3,7 @@ import { Target, Users, FileText, Save, Check } from "lucide-react";
 import { Card } from "./ui";
 import { supabase } from "./supabaseClient";
 
-const EMPLEADOS = ["O", "P", "A"];
+const TURNOS_ORDEN = [["manana", "Mañana"], ["tarde", "Tarde"], ["noche", "Noche"]];
 const MESES = ["", "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
 // Primer mes real de la campaña — el historial nunca empieza antes de esto,
 // pero no tiene fin: sigue sumando meses para siempre.
@@ -19,7 +19,7 @@ function listaMeses(hasta) {
   return out;
 }
 
-export default function ObjetivosAdmin({ adminPin }) {
+export default function ObjetivosAdmin({ adminPin, employees }) {
   const [vista, setVista] = useState({ ...INICIO });
   const [metaForm, setMetaForm] = useState(null);
   const [metaSaved, setMetaSaved] = useState(false);
@@ -32,6 +32,23 @@ export default function ObjetivosAdmin({ adminPin }) {
   const [fichaError, setFichaError] = useState(null);
   const [canalActual, setCanalActual] = useState(null);
   const [canalHist, setCanalHist] = useState([]);
+
+  // Los 3 roles fijos (mañana/tarde/noche) los define el admin en Empleados
+  // asignándole un turno a cada uno — acá solo se lee esa asignación.
+  const turnoEmpleados = useMemo(() => (
+    TURNOS_ORDEN
+      .map(([turno, label]) => ({ turno, label, empleado: (employees || []).find((e) => e.activo && e.turno === turno) }))
+      .filter((t) => t.empleado)
+  ), [employees]);
+
+  // Una ficha por empleado activo (no solo los 3 de turno fijo) — si todavía
+  // no se guardó ninguna, se arranca en blanco (admin_set_ficha la crea sola
+  // al guardar la primera vez).
+  const fichasPorEmpleado = useMemo(() => (
+    (employees || []).filter((e) => e.activo).map((e) => (
+      fichas.find((f) => f.empleado === e.nombre) || { empleado: e.nombre, texto: "", version: 0, publicada: false, leida_at: null }
+    ))
+  ), [employees, fichas]);
 
   useEffect(() => { loadMeta(vista); }, [vista.anio, vista.mes]);
   useEffect(() => { loadTabla(); loadFichas(); loadInterruptor(); loadCanalActual(); }, []);
@@ -59,7 +76,7 @@ export default function ObjetivosAdmin({ adminPin }) {
   async function loadMeta({ anio, mes }) {
     const { data } = await supabase.rpc("admin_get_meta_mes", { input_admin_pin: adminPin, p_anio: anio, p_mes: mes });
     const m = (data && data[0]) || null;
-    setMetaForm(m || { anio, mes, canal_total: "", cuota_o: "", cuota_p: "", cuota_a: "", conversion_objetivo: 50, peticion_objetivo_seg: 120 });
+    setMetaForm(m || { anio, mes, canal_total: "", cuota_manana: "", cuota_tarde: "", cuota_noche: "", conversion_objetivo: 50, peticion_objetivo_seg: 120 });
   }
 
   async function guardarMeta() {
@@ -67,7 +84,7 @@ export default function ObjetivosAdmin({ adminPin }) {
     const { data: ok } = await supabase.rpc("admin_set_meta_mes", {
       input_admin_pin: adminPin, p_anio: vista.anio, p_mes: vista.mes,
       p_canal_total: parseInt(m.canal_total, 10) || 0,
-      p_cuota_o: parseInt(m.cuota_o, 10) || 0, p_cuota_p: parseInt(m.cuota_p, 10) || 0, p_cuota_a: parseInt(m.cuota_a, 10) || 0,
+      p_cuota_manana: parseInt(m.cuota_manana, 10) || 0, p_cuota_tarde: parseInt(m.cuota_tarde, 10) || 0, p_cuota_noche: parseInt(m.cuota_noche, 10) || 0,
       p_conversion_objetivo: parseFloat(m.conversion_objetivo) || 0,
       p_peticion_objetivo_seg: Math.round((parseFloat(m.peticion_objetivo_seg) || 0)),
     });
@@ -137,15 +154,15 @@ export default function ObjetivosAdmin({ adminPin }) {
     setVista({ anio, mes });
   }
 
-  function cuotaDe(empleado, m) {
+  function cuotaDe(turno, m) {
     if (!m) return null;
-    return empleado === "O" ? m.cuota_o : empleado === "P" ? m.cuota_p : m.cuota_a;
+    return turno === "manana" ? m.cuota_manana : turno === "tarde" ? m.cuota_tarde : m.cuota_noche;
   }
 
   return (
     <div className="space-y-3">
       <div className="mb-1">
-        <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Historial mes a mes, sin fecha de fin · solo vos y O</p>
+        <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Historial mes a mes, sin fecha de fin · solo vos lo ves acá</p>
         <h2 className="text-base font-bold flex items-center gap-2"><Target size={16} className="text-indigo-300" /> Objetivos</h2>
       </div>
 
@@ -182,14 +199,18 @@ export default function ObjetivosAdmin({ adminPin }) {
               </div>
             </div>
             <p className="text-[9px] font-bold text-slate-500 mb-1">Cuota de canal por empleado</p>
-            <div className="grid grid-cols-3 gap-2 mb-2.5">
-              {EMPLEADOS.map((e) => (
-                <div key={e}>
-                  <p className="text-[9px] text-slate-500 mb-1">{e}</p>
-                  <input className="input" value={metaForm[`cuota_${e.toLowerCase()}`]} onChange={(ev) => setMetaForm({ ...metaForm, [`cuota_${e.toLowerCase()}`]: ev.target.value.replace(/\D/g, "") })} />
-                </div>
-              ))}
-            </div>
+            {turnoEmpleados.length === 0 ? (
+              <p className="text-[10px] text-slate-600 mb-2.5">Todavía no asignaste turno (mañana/tarde/noche) a ningún empleado — hacelo en Empleados para poder cargar cuotas.</p>
+            ) : (
+              <div className="grid gap-2 mb-2.5" style={{ gridTemplateColumns: `repeat(${turnoEmpleados.length}, 1fr)` }}>
+                {turnoEmpleados.map((t) => (
+                  <div key={t.turno}>
+                    <p className="text-[9px] text-slate-500 mb-1">{t.label} · {t.empleado.nombre}</p>
+                    <input className="input" value={metaForm[`cuota_${t.turno}`]} onChange={(ev) => setMetaForm({ ...metaForm, [`cuota_${t.turno}`]: ev.target.value.replace(/\D/g, "") })} />
+                  </div>
+                ))}
+              </div>
+            )}
             <p className="text-[9px] font-bold text-slate-500 mb-1">Tiempo objetivo de aprobación de peticiones (segundos)</p>
             <input className="input mb-3" value={metaForm.peticion_objetivo_seg} onChange={(e) => setMetaForm({ ...metaForm, peticion_objetivo_seg: e.target.value.replace(/\D/g, "") })} />
             <button onClick={guardarMeta} className="w-full bg-gradient-to-r from-indigo-500 to-violet-600 rounded-xl py-2 text-xs font-bold text-white flex items-center justify-center gap-1.5">
@@ -241,20 +262,20 @@ export default function ObjetivosAdmin({ adminPin }) {
                 </tr>
               </thead>
               <tbody>
-                {EMPLEADOS.map((emp) => (
-                  <tr key={emp} className="border-t border-white/10">
-                    <td className="py-1.5 font-bold">{emp}</td>
+                {turnoEmpleados.map(({ turno, empleado }) => (
+                  <tr key={turno} className="border-t border-white/10">
+                    <td className="py-1.5 font-bold">{empleado.nombre}</td>
                     {meses.map((mm) => {
                       const key = `${mm.anio}-${mm.mes}`;
                       const d = tabla[key];
-                      const canalRow = d?.canal.find((c) => c.empleado === emp);
-                      const convRow = d?.conv.find((c) => c.empleado === emp);
+                      const canalRow = d?.canal.find((c) => c.empleado === empleado.nombre);
+                      const convRow = d?.conv.find((c) => c.empleado === empleado.nombre);
                       const m = d?.meta;
-                      const cuota = cuotaDe(emp, m);
+                      const cuota = cuotaDe(turno, m);
                       const canalOk = cuota ? (canalRow?.acumulado || 0) >= cuota : null;
                       const pct = convRow && convRow.mensajes > 0 ? Math.round((convRow.cargas / convRow.mensajes) * 100) : null;
                       const convOk = m && pct != null ? pct >= m.conversion_objetivo : null;
-                      const peticRow = d?.petic?.[emp];
+                      const peticRow = d?.petic?.[empleado.nombre];
                       const tiempoProm = peticRow && peticRow.conTiempo > 0 ? peticRow.sumaTiempo / peticRow.conTiempo : null;
                       const peticOk = m && tiempoProm != null ? tiempoProm <= m.peticion_objetivo_seg : null;
                       return (
@@ -288,8 +309,8 @@ export default function ObjetivosAdmin({ adminPin }) {
         <p className="text-[10px] text-slate-500">Vos escribís el texto. Si lo cambiás, al empleado se le muestra en pantalla completa la próxima vez que entra.</p>
       </div>
       <div className="space-y-3">
-        {fichas.map((f) => (
-          <Card key={f.empleado} icon={<FileText size={15} />} title={f.empleado} subtitle={`Versión ${f.version} guardada`}>
+        {fichasPorEmpleado.map((f) => (
+          <Card key={f.empleado} icon={<FileText size={15} />} title={f.empleado} subtitle={f.version > 0 ? `Versión ${f.version} guardada` : "Todavía sin guardar"}>
             <div className="flex items-center justify-between mb-2">
               <p className="text-[9px] text-slate-500">Hasta que esto esté activo, {f.empleado} no ve nada de esta sección.</p>
               <button

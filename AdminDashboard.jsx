@@ -950,7 +950,7 @@ export default function AdminDashboard({ adminPin, onExit }) {
       {tab === "billeteras" && <WalletManager wallets={wallets} adminPin={adminPin} onChange={loadAll} />}
       {tab === "ganamos" && <GanamosImportTab adminPin={adminPin} shifts={shifts} onImported={loadAll} />}
       {tab === "bet" && <BetImportTab adminPin={adminPin} shifts={shifts} onImported={loadAll} />}
-      {tab === "objetivos" && <ObjetivosAdmin adminPin={adminPin} />}
+      {tab === "objetivos" && <ObjetivosAdmin adminPin={adminPin} employees={employees} />}
       <OpsSheetModal data={opsModal} onClose={() => setOpsModal(null)} adminPin={adminPin} onChange={loadAll} />
     </div>
   );
@@ -1566,23 +1566,32 @@ function ShiftRow({ c, expanded, onToggle, onDelete, onOpenOps, adminPin, onChan
   );
 }
 
+const TURNOS = [
+  { key: "", label: "Sin turno fijo" },
+  { key: "manana", label: "Mañana" },
+  { key: "tarde", label: "Tarde" },
+  { key: "noche", label: "Noche" },
+];
+
 function EmployeeManager({ employees, adminPin, onChange }) {
   const [editing, setEditing] = useState(null);
   const [editName, setEditName] = useState("");
   const [editPin, setEditPin] = useState("");
   const [editRecibeLeads, setEditRecibeLeads] = useState(true);
   const [editCupoLeads, setEditCupoLeads] = useState("");
+  const [editTurno, setEditTurno] = useState("");
   const [newName, setNewName] = useState("");
   const [newPin, setNewPin] = useState("");
   const [newRecibeLeads, setNewRecibeLeads] = useState(true);
   const [newCupoLeads, setNewCupoLeads] = useState("");
+  const [newTurno, setNewTurno] = useState("");
 
-  function startEdit(e) { setEditing(e.id); setEditName(e.nombre); setEditPin(""); setEditRecibeLeads(e.recibe_leads !== false); setEditCupoLeads(e.cupo_leads != null ? String(e.cupo_leads) : ""); }
+  function startEdit(e) { setEditing(e.id); setEditName(e.nombre); setEditPin(""); setEditRecibeLeads(e.recibe_leads !== false); setEditCupoLeads(e.cupo_leads != null ? String(e.cupo_leads) : ""); setEditTurno(e.turno || ""); }
   async function commitEdit() {
     if (!editName.trim() || (editPin.length > 0 && editPin.length !== 4)) return;
     const { data, error } = await supabase.rpc("admin_update_employee", {
       input_admin_pin: adminPin, target_id: editing, new_nombre: editName.trim(), new_pin: editPin, new_recibe_leads: editRecibeLeads,
-      new_cupo_leads: editCupoLeads.trim() === "" ? null : Math.round(num(editCupoLeads)),
+      new_cupo_leads: editCupoLeads.trim() === "" ? null : Math.round(num(editCupoLeads)), new_turno: editTurno,
     });
     if (error) { alert("Error al editar: " + error.message); return; }
     if (data === false) { alert("No se pudo editar — revisá el PIN de admin, o si pusiste un PIN nuevo, puede que ya lo tenga otro empleado."); return; }
@@ -1603,11 +1612,11 @@ function EmployeeManager({ employees, adminPin, onChange }) {
     if (!newName.trim() || newPin.length !== 4) return;
     const { data, error } = await supabase.rpc("admin_add_employee", {
       input_admin_pin: adminPin, new_nombre: newName.trim(), new_pin: newPin, new_recibe_leads: newRecibeLeads,
-      new_cupo_leads: newCupoLeads.trim() === "" ? null : Math.round(num(newCupoLeads)),
+      new_cupo_leads: newCupoLeads.trim() === "" ? null : Math.round(num(newCupoLeads)), new_turno: newTurno,
     });
     if (error) { alert("Error al agregar: " + error.message); return; }
     if (data === false) { alert("No se pudo agregar — revisá el PIN de admin, o puede que ese PIN de 4 dígitos ya lo tenga otro empleado."); return; }
-    setNewName(""); setNewPin(""); setNewRecibeLeads(true); setNewCupoLeads(""); onChange();
+    setNewName(""); setNewPin(""); setNewRecibeLeads(true); setNewCupoLeads(""); setNewTurno(""); onChange();
   }
 
   return (
@@ -1633,10 +1642,14 @@ function EmployeeManager({ employees, adminPin, onChange }) {
                     className="input !py-1 w-24 text-xs text-center"
                   />
                 </div>
+                <select value={editTurno} onChange={(ev) => setEditTurno(ev.target.value)} className="input !py-1 w-full text-xs">
+                  {TURNOS.map((t) => (<option key={t.key} value={t.key}>{t.label}</option>))}
+                </select>
               </div>
             ) : (
               <div className="flex items-center gap-2">
                 <span className="flex-1 text-xs font-semibold">{e.nombre}</span>
+                {e.turno && <span className="text-[9px] bg-violet-500/15 text-violet-300 rounded-full px-2 py-0.5">{TURNOS.find((t) => t.key === e.turno)?.label}</span>}
                 {e.recibe_leads === false && <span className="text-[9px] bg-white/5 text-slate-500 rounded-full px-2 py-0.5">sin leads</span>}
                 {e.cupo_leads != null && <span className="text-[9px] bg-indigo-500/15 text-indigo-300 rounded-full px-2 py-0.5">cupo {e.cupo_leads}</span>}
                 <button onClick={() => startEdit(e)} className="text-slate-600 hover:text-indigo-300"><Pencil size={13} /></button>
@@ -1661,6 +1674,10 @@ function EmployeeManager({ employees, adminPin, onChange }) {
           className="input !py-1 w-24 text-xs text-center"
         />
       </div>
+      <select value={newTurno} onChange={(e) => setNewTurno(e.target.value)} className="input !py-1 w-full text-xs mb-1">
+        {TURNOS.map((t) => (<option key={t.key} value={t.key}>{t.label}</option>))}
+      </select>
+      <p className="text-[9px] text-slate-600 mb-3">El turno fijo (mañana/tarde/noche) es opcional — solo hace falta si vas a usar la pestaña Objetivos, para saber a quién le corresponde cada cuota.</p>
       {employees.filter((e) => !e.activo).length > 0 && (
         <div className="mt-4 pt-3 border-t border-white/5">
           <p className="text-[10px] text-slate-500 font-semibold mb-2">Dados de baja — reactivar en vez de agregar de nuevo</p>
